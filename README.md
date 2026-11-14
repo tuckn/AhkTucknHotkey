@@ -383,6 +383,8 @@ Mouse を再読み込みし、ホイールを速く回しても加速しない�
 
 ## 更新方法
 
+版ごとの変更は [CHANGELOG.md](CHANGELOG.md) にあります。
+
 ### exe 版を更新する
 
 1. 使用中の Keyboard と Mouse を、トレイメニューの **Exit** で終了します。

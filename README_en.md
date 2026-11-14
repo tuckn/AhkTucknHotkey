@@ -185,6 +185,8 @@ not individual conversion modes such as hiragana or katakana.
 
 ## Update, suspend, or exit
 
+Changes in each version are listed in [CHANGELOG.md](CHANGELOG.md).
+
 Exit the running programs before updating. Extract the new ZIP into a separate
 folder, copy your edited `TucknHotkey.ini` next to the new executables, then restart your chosen programs.
 The ZIP includes default settings as `TucknHotkey.ini`. Extracting over an existing folder can replace your settings; save your edited INI before updating.
