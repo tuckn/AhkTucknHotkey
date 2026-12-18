@@ -642,7 +642,7 @@ TucknTrayHelp(*) {
     SplitPath A_AhkPath,, &ahkDir
     helpPath := ahkDir . "\AutoHotkey.chm"
     if FileExist(helpPath)
-        Run helpPath
+        Run helpPath, ahkDir
 }
 
 TucknTrayWindowSpy(*) {
@@ -650,9 +650,9 @@ TucknTrayWindowSpy(*) {
     windowSpyPath := ahkDir . "\WindowSpy.ahk"
     windowSpyExePath := ahkDir . "\WindowSpy.exe"
     if FileExist(windowSpyPath)
-        Run Format('"{}" "{}"', A_AhkPath, windowSpyPath)
+        Run Format('"{}" "{}"', A_AhkPath, windowSpyPath), ahkDir
     else if FileExist(windowSpyExePath)
-        Run windowSpyExePath
+        Run windowSpyExePath, ahkDir
 }
 
 TucknTrayReload(*) {
@@ -1692,13 +1692,49 @@ RunClipboardTool() {
         return
     }
 
-    try Run command
+    try Run command, GetRunWorkingDir(command)
     catch
         ShowClipboardToolLaunchError(command)
 }
 
 GetClipboardToolCommand() {
     return GetLocalConfigValue("Tools", "ClipboardToolCommand", "")
+}
+
+GetRunWorkingDir(command) {
+    ; Launch from the target's folder so tools do not keep the script folder open.
+    targetPath := GetRunTargetPath(command)
+    SplitPath targetPath,, &targetDir
+    if RegExMatch(targetDir, "^[A-Za-z]:$")
+        targetDir .= "\"
+    if RegExMatch(targetDir, "^(?:[A-Za-z]:)?\\") {
+        if InStr(FileExist(targetDir), "D")
+            return targetDir
+    } else if (targetPath != "" && FileExist(targetPath)) {
+        ; Run resolves relative targets against WorkingDir, so keep the current one.
+        return A_WorkingDir
+    }
+    return A_WinDir
+}
+
+GetRunTargetPath(command) {
+    quote := Chr(34)
+    command := Trim(command, " `t")
+    if (SubStr(command, 1, 1) = quote) {
+        closingQuote := InStr(command, quote,, 2)
+        return closingQuote ? SubStr(command, 2, closingQuote - 2) : SubStr(command, 2)
+    }
+
+    ; Like CreateProcess, an unquoted path may contain spaces before its arguments.
+    searchFrom := 1
+    while (spacePos := InStr(command, " ",, searchFrom)) {
+        candidate := SubStr(command, 1, spacePos - 1)
+        attributes := FileExist(candidate)
+        if (attributes != "" && !InStr(attributes, "D"))
+            return candidate
+        searchFrom := spacePos + 1
+    }
+    return command
 }
 
 GetLocalConfigValue(section, key, defaultValue := "") {

@@ -253,6 +253,7 @@ gActions["CopyFilePath"] := {kind: "special", description: "ファイルパス�
 gActions["MoveWindowUnderCursor"] := {kind: "special", description: "NonEdit trigger を押している間、カーソル下のウィンドウを移動する"}
 gActions["ResizeWindowUnderCursor"] := {kind: "special", description: "NonEdit trigger を押している間、カーソル下のウィンドウをリサイズする"}
 gActions["SendWindowUnderCursorToBack"] := {kind: "special", description: "カーソル下のウィンドウを最背面へ送る"}
+gActions["ActivatePreviousWindow"] := {kind: "special", description: "直前に使っていたウィンドウ（Alt+Tab 1回分）をアクティブにする。他の仮想デスクトップのウィンドウは対象外"}
 gActions["AcceleratedScrollUp"] := {kind: "special", description: "連続したホイール上入力を加速して送信する"}
 gActions["AcceleratedScrollDown"] := {kind: "special", description: "連続したホイール下入力を加速して送信する"}
 gActions["PasteClipboardAsPlainText"] := {kind: "special", description: "クリップボードの内容をプレーンテキストとして貼り付ける"}
@@ -282,6 +283,7 @@ gMouseBindings.Push({id: "gesture.downright", section: "Gesture", trigger_role: 
 gMouseBindings.Push({id: "gesture.down", section: "Gesture", trigger_role: "Gesture", input_kind: "gesture", input_value: "2", mods: "", action: "JumpToBottom", note: "F11 + 下ジェスチャーで対象アプリの最下部へ移動する", specificity: 0, requirements: []})
 gMouseBindings.Push({id: "gesture.up", section: "Gesture", trigger_role: "Gesture", input_kind: "gesture", input_value: "8", mods: "", action: "JumpToTop", note: "F11 + 上ジェスチャーで対象アプリの最上部へ移動する", specificity: 0, requirements: []})
 gMouseBindings.Push({id: "gesture.upright", section: "Gesture", trigger_role: "Gesture", input_kind: "gesture", input_value: "9", mods: "", action: "MaximizeOrSnapWindowUp", note: "F11 + 右上ジェスチャーで対象ウィンドウへ Win+Up を送る", specificity: 0, requirements: []})
+gMouseBindings.Push({id: "gesture.upleft", section: "Gesture", trigger_role: "Gesture", input_kind: "gesture", input_value: "7", mods: "", action: "ActivatePreviousWindow", note: "F11 + 左上ジェスチャーで直前に使っていたウィンドウへ切り替える（Alt+Tab 1回分）", specificity: 0, requirements: []})
 gMouseBindings.Push({id: "gesture.downright-right", section: "Gesture", trigger_role: "Gesture", input_kind: "gesture", input_value: "42", mods: "", action: "SendWindowUnderCursorToBack", note: "F11 + 左→下ジェスチャーで対象ウィンドウを最背面へ送る", specificity: 0, requirements: []})
 gMouseBindings.Push({id: "gesture.up-left", section: "Gesture", trigger_role: "Gesture", input_kind: "gesture", input_value: "84", mods: "", action: "ShowPreviousView", note: "F11 + 上→左ジェスチャーで前の表示対象へ切り替える", specificity: 0, requirements: []})
 gMouseBindings.Push({id: "gesture.up-right", section: "Gesture", trigger_role: "Gesture", input_kind: "gesture", input_value: "86", mods: "", action: "ShowNextView", note: "F11 + 上→右ジェスチャーで次の表示対象へ切り替える", specificity: 0, requirements: []})
@@ -376,7 +378,7 @@ TucknTrayHelp:
     SplitPath, A_AhkPath,, ahkDir
     helpPath := ahkDir . "\AutoHotkey.chm"
     if FileExist(helpPath)
-        Run, %helpPath%
+        Run, %helpPath%, %ahkDir%
 return
 
 TucknTrayWindowSpy:
@@ -384,9 +386,9 @@ TucknTrayWindowSpy:
     windowSpyPath := ahkDir . "\WindowSpy.ahk"
     windowSpyExePath := ahkDir . "\WindowSpy.exe"
     if FileExist(windowSpyPath)
-        Run, % """" . A_AhkPath . """ """ . windowSpyPath . """"
+        Run, % """" . A_AhkPath . """ """ . windowSpyPath . """", %ahkDir%
     else if FileExist(windowSpyExePath)
-        Run, %windowSpyExePath%
+        Run, %windowSpyExePath%, %ahkDir%
 return
 
 TucknTrayReload:
@@ -835,6 +837,8 @@ DispatchMouseBinding(triggerRole, inputKind, inputValue, mods := "") {
         return
     if (triggerRole != "" && IsMouseTriggerRoleActive(triggerRole))
         MarkMouseTriggerRoleUsed(triggerRole)
+    if (inputKind = "code")
+        SuspendMouseTriggerRoleKeyDownWatch("")
     if !WaitForVirtualDesktopMouseRelease(binding)
         return
     DispatchMouseAction(binding.action)
@@ -851,6 +855,8 @@ DispatchMouseInput(inputKind, inputValue, mods := "") {
             if !IsObject(binding)
                 continue
             MarkMouseTriggerRoleUsed(triggerRole)
+            if (inputKind = "code")
+                SuspendMouseTriggerRoleKeyDownWatch("")
             if !WaitForVirtualDesktopMouseRelease(binding)
                 return
             DispatchMouseAction(binding.action)
@@ -882,11 +888,138 @@ StartMouseTriggerRole(triggerRole) {
 
     if !IsObject(gMouseTriggerRoleActive)
         return
-    if (gMouseTriggerRoleActive.HasKey(triggerRole) && gMouseTriggerRoleActive[triggerRole])
+    if (gMouseTriggerRoleActive.HasKey(triggerRole) && gMouseTriggerRoleActive[triggerRole]) {
+        if NoteMouseTriggerRoleKeyDown(triggerRole, false)
+            OnMouseTriggerRoleStart(triggerRole)
         return
+    }
 
     gMouseTriggerRoleActive[triggerRole] := true
     gMouseTriggerRoleUsed[triggerRole] := false
+    NoteMouseTriggerRoleKeyDown(triggerRole, true)
+    OnMouseTriggerRoleStart(triggerRole)
+}
+
+NoteMouseTriggerRoleKeyDown(triggerRole, isFirstDown) {
+    local
+    global gMouseTriggerRoleKeyDowns, gMouseTriggerRoleRepeats
+
+    if !IsObject(gMouseTriggerRoleKeyDowns)
+        gMouseTriggerRoleKeyDowns := {}
+    ; This key-down may have stopped the auto-repeat of the other held triggers.
+    SuspendMouseTriggerRoleKeyDownWatch(triggerRole)
+    now := GetMouseTriggerRoleTickCount()
+    if (isFirstDown || !gMouseTriggerRoleKeyDowns.HasKey(triggerRole)) {
+        gMouseTriggerRoleKeyDowns[triggerRole] := {firstAt: now, lastAt: now, repeats: 0, sawRepeat: false, stale: false, unwatched: false}
+        return false
+    }
+
+    state := gMouseTriggerRoleKeyDowns[triggerRole]
+    ; Check the timeout now: nothing may have asked about this role since the key-up was missed.
+    wasStale := IsMouseTriggerRoleKeyDownStale(triggerRole)
+    ; Only a run of quick successive key-downs counts as auto-repeat (the slowest rate is
+    ; 400ms). Presses by hand after missed key-ups are slower and must not be learned.
+    elapsed := now - state.lastAt
+    if (!wasStale && elapsed >= 0 && elapsed <= 450) {
+        state.repeats += 1
+        state.sawRepeat := true
+    } else {
+        state.repeats := 0
+    }
+    ; A key-down after a missed key-up is a new press, so it starts a new hold.
+    if (wasStale) {
+        state.firstAt := now
+        state.sawRepeat := false
+    }
+    state.lastAt := now
+    state.stale := false
+    if (state.repeats >= 5) {
+        ; The trigger is repeating again, so the hold can be watched again.
+        state.unwatched := false
+        if !IsObject(gMouseTriggerRoleRepeats)
+            gMouseTriggerRoleRepeats := {}
+        gMouseTriggerRoleRepeats[triggerRole] := true
+    }
+    return wasStale
+}
+
+IsMouseTriggerRoleKeyDownStale(triggerRole) {
+    local
+    global gMouseTriggerRoleKeyDowns, gMouseTriggerRoleRepeats
+
+    if !IsObject(gMouseTriggerRoleRepeats)
+        return false
+    if !gMouseTriggerRoleRepeats.HasKey(triggerRole)
+        return false
+    if !IsObject(gMouseTriggerRoleKeyDowns)
+        return false
+    if !gMouseTriggerRoleKeyDowns.HasKey(triggerRole)
+        return false
+
+    state := gMouseTriggerRoleKeyDowns[triggerRole]
+    if (state.unwatched)
+        return false
+    if (state.stale)
+        return true
+    elapsed := GetMouseTriggerRoleTickCount() - state.lastAt
+    if (elapsed < 0) {
+        ; The tick counter wrapped around. Restart the wait from now.
+        state.lastAt := GetMouseTriggerRoleTickCount()
+        return false
+    }
+    if (elapsed <= GetMouseTriggerRoleStaleAfterMs())
+        return false
+    state.stale := true
+    return true
+}
+
+SuspendMouseTriggerRoleKeyDownWatch(exceptRole) {
+    local
+    global gMouseTriggerRoleKeyDowns
+
+    if !IsObject(gMouseTriggerRoleKeyDowns)
+        return
+    for role, state in gMouseTriggerRoleKeyDowns {
+        ; A hold already treated as released stays released until its next key-down.
+        if (role = exceptRole || IsMouseTriggerRoleKeyDownStale(role))
+            continue
+        state.unwatched := true
+        ; Only repeats that arrive after this point may resume the watch.
+        state.repeats := 0
+    }
+}
+
+ForgetMouseTriggerRoleRepeatIfAbsent(triggerRole) {
+    local
+    global gMouseTriggerRoleKeyDowns, gMouseTriggerRoleRepeats
+
+    if !IsObject(gMouseTriggerRoleRepeats)
+        return
+    if !gMouseTriggerRoleRepeats.HasKey(triggerRole)
+        return
+    if !IsObject(gMouseTriggerRoleKeyDowns)
+        return
+    if !gMouseTriggerRoleKeyDowns.HasKey(triggerRole)
+        return
+
+    state := gMouseTriggerRoleKeyDowns[triggerRole]
+    if (state.sawRepeat || state.unwatched)
+        return
+    if (GetMouseTriggerRoleTickCount() - state.firstAt > GetMouseTriggerRoleStaleAfterMs())
+        gMouseTriggerRoleRepeats.Delete(triggerRole)
+}
+
+GetMouseTriggerRoleTickCount() {
+    return A_TickCount
+}
+
+GetMouseTriggerRoleStaleAfterMs() {
+    local
+    delay := 1
+    DllCall("SystemParametersInfo", "UInt", 0x0016, "UInt", 0, "Int*", delay, "UInt", 0)
+    if (delay < 0 || delay > 3)
+        delay := 3
+    return (delay + 1) * 250 + 500
 }
 
 FinishMouseTriggerRole(triggerRole) {
@@ -899,8 +1032,10 @@ FinishMouseTriggerRole(triggerRole) {
         return
 
     triggerWasUsed := gMouseTriggerRoleUsed.HasKey(triggerRole) && gMouseTriggerRoleUsed[triggerRole]
+    ForgetMouseTriggerRoleRepeatIfAbsent(triggerRole)
     gMouseTriggerRoleActive[triggerRole] := false
     gMouseTriggerRoleUsed[triggerRole] := false
+    OnMouseTriggerRoleFinish(triggerRole)
 
     if (triggerWasUsed)
         return
@@ -921,6 +1056,8 @@ IsMouseTriggerRoleActive(triggerRole) {
     if !IsObject(gMouseTriggerRoleActive)
         return false
     if (!gMouseTriggerRoleActive.HasKey(triggerRole) || !gMouseTriggerRoleActive[triggerRole])
+        return false
+    if IsMouseTriggerRoleKeyDownStale(triggerRole)
         return false
     return IsMouseTriggerRoleHotkeyDown(triggerRole)
 }
@@ -1015,6 +1152,7 @@ StartMouseGesture(triggerRole) {
     if (gMouseGestureActive)
         return
 
+    SuspendMouseTriggerRoleKeyDownWatch("")
     HideMouseGestureTrail()
     GetMouseGestureCursorPos(startX, startY)
     gMouseGestureTargetHwnd := GetMouseGestureTargetHwnd()
@@ -1619,6 +1757,63 @@ ShouldContinueMouseDrag(triggerKey, mouseButton, startedAt, timeoutMs := 60000) 
     return (A_TickCount - startedAt) < timeoutMs
 }
 
+OnMouseTriggerRoleStart(triggerRole) {
+    if (triggerRole = "NonEdit")
+        StartHoverRaiseWindowTimer()
+}
+
+OnMouseTriggerRoleFinish(triggerRole) {
+    if (triggerRole = "NonEdit")
+        StopHoverRaiseWindowTimer()
+}
+
+StartHoverRaiseWindowTimer() {
+    local
+    global gHoverRaiseWindowTimerFunc, gHoverRaiseWindowLastHwnd
+
+    savedCoordModeMouse := A_CoordModeMouse
+    CoordMode, Mouse, Screen
+    MouseGetPos, , , initHwnd
+    CoordMode, Mouse, %savedCoordModeMouse%
+    gHoverRaiseWindowLastHwnd := initHwnd
+
+    if !IsObject(gHoverRaiseWindowTimerFunc)
+        gHoverRaiseWindowTimerFunc := Func("HoverRaiseWindowUnderCursor")
+    SetTimer, % gHoverRaiseWindowTimerFunc, 50
+}
+
+StopHoverRaiseWindowTimer() {
+    local
+    global gHoverRaiseWindowTimerFunc
+
+    if IsObject(gHoverRaiseWindowTimerFunc)
+        SetTimer, % gHoverRaiseWindowTimerFunc, Off
+}
+
+HoverRaiseWindowUnderCursor() {
+    local
+    global gHoverRaiseWindowLastHwnd
+
+    if !IsMouseTriggerRoleActive("NonEdit") {
+        StopHoverRaiseWindowTimer()
+        return
+    }
+    if GetKeyState("LButton", "P") || GetKeyState("RButton", "P")
+        return
+
+    savedCoordModeMouse := A_CoordModeMouse
+    CoordMode, Mouse, Screen
+    MouseGetPos, , , winHwnd
+    CoordMode, Mouse, %savedCoordModeMouse%
+
+    if (winHwnd = "" || winHwnd = gHoverRaiseWindowLastHwnd)
+        return
+    gHoverRaiseWindowLastHwnd := winHwnd
+
+    MarkMouseTriggerRoleUsed("NonEdit")
+    WinActivate, % "ahk_id " . winHwnd
+}
+
 ; --------------------------------------------
 ; Runtime fragment: runtime/ahk/v1/SpecialActions.ahk
 ; --------------------------------------------
@@ -1656,7 +1851,8 @@ RunClipboardTool() {
         return
     }
 
-    Run, % command,, UseErrorLevel
+    workingDir := GetRunWorkingDir(command)
+    Run, % command, % workingDir, UseErrorLevel
     if (ErrorLevel = "ERROR")
         ShowClipboardToolLaunchError(command)
 }
@@ -1972,8 +2168,45 @@ RunMagnifier() {
     if (command = "")
         return false
 
-    Run, % command,, UseErrorLevel
+    workingDir := GetRunWorkingDir(command)
+    Run, % command, % workingDir, UseErrorLevel
     return ErrorLevel != "ERROR"
+}
+
+GetRunWorkingDir(command) {
+    ; Launch from the target's folder so tools do not keep the script folder open.
+    targetPath := GetRunTargetPath(command)
+    SplitPath, targetPath,, targetDir
+    if (RegExMatch(targetDir, "^[A-Za-z]:$"))
+        targetDir .= "\"
+    if (RegExMatch(targetDir, "^(?:[A-Za-z]:)?\\")) {
+        if InStr(FileExist(targetDir), "D")
+            return targetDir
+    } else if (targetPath != "" && FileExist(targetPath)) {
+        ; Run resolves relative targets against WorkingDir, so keep the current one.
+        return A_WorkingDir
+    }
+    return A_WinDir
+}
+
+GetRunTargetPath(command) {
+    quote := Chr(34)
+    command := Trim(command, " `t")
+    if (SubStr(command, 1, 1) = quote) {
+        closingQuote := InStr(command, quote,, 2)
+        return closingQuote ? SubStr(command, 2, closingQuote - 2) : SubStr(command, 2)
+    }
+
+    ; Like CreateProcess, an unquoted path may contain spaces before its arguments.
+    searchFrom := 1
+    while (spacePos := InStr(command, " ",, searchFrom)) {
+        candidate := SubStr(command, 1, spacePos - 1)
+        attributes := FileExist(candidate)
+        if (attributes != "" && !InStr(attributes, "D"))
+            return candidate
+        searchFrom := spacePos + 1
+    }
+    return command
 }
 
 GetLocalConfigValue(section, key, defaultValue := "") {
@@ -2207,6 +2440,92 @@ MaximizeOrSnapWindowUp() {
         return
 
     SendViewShortcut("#{Up}")
+}
+
+ActivatePreviousWindow() {
+    activeHwnd := WinExist("A") + 0
+    activeKeyHwnd := 0
+    if (activeHwnd)
+        activeKeyHwnd := IsAltTabCandidateWindow(activeHwnd) ? activeHwnd : GetRootOwnerWindowHwnd(activeHwnd)
+
+    targetHwnd := FindNextAltTabWindowInZOrder(activeKeyHwnd)
+    if (!targetHwnd)
+        return
+
+    ; Like Alt+Tab, focus the enabled popup (such as a modal dialog) that the
+    ; target window last activated.
+    popupHwnd := DllCall("GetLastActivePopup", "Ptr", targetHwnd, "Ptr")
+    if (popupHwnd && popupHwnd != targetHwnd
+        && DllCall("IsWindowVisible", "Ptr", popupHwnd) && DllCall("IsWindowEnabled", "Ptr", popupHwnd))
+        targetHwnd := popupHwnd
+
+    WinActivate, % "ahk_id " . targetHwnd
+}
+
+FindNextAltTabWindowInZOrder(activeKeyHwnd) {
+    foundActive := false
+    firstCandidateHwnd := 0
+
+    WinGet, winIds, List
+    Loop, %winIds%
+    {
+        winHwnd := winIds%A_Index% + 0
+        ; Match the active window first, so a non-candidate active window
+        ; (such as a tool window) still marks where to start.
+        if (winHwnd = activeKeyHwnd) {
+            foundActive := true
+            continue
+        }
+        if !IsAltTabCandidateWindow(winHwnd)
+            continue
+        if (foundActive)
+            return winHwnd
+        if (!firstCandidateHwnd)
+            firstCandidateHwnd := winHwnd
+    }
+    return firstCandidateHwnd
+}
+
+GetRootOwnerWindowHwnd(winHwnd) {
+    ; GA_ROOTOWNER = 3
+    rootHwnd := DllCall("GetAncestor", "Ptr", winHwnd, "UInt", 3, "Ptr")
+    return rootHwnd ? rootHwnd : winHwnd
+}
+
+IsAltTabCandidateWindow(winHwnd) {
+    WinGet, exStyle, ExStyle, % "ahk_id " . winHwnd
+    WinGetClass, winClass, % "ahk_id " . winHwnd
+    WinGetTitle, winTitle, % "ahk_id " . winHwnd
+
+    if (exStyle = "" || winTitle = "")
+        return false
+    if (winClass = "Progman" || winClass = "WorkerW"
+        || winClass = "Shell_TrayWnd" || winClass = "Shell_SecondaryTrayWnd")
+        return false
+    ; WS_EX_NOACTIVATE
+    if (exStyle & 0x08000000)
+        return false
+    ; WS_EX_APPWINDOW forces a taskbar / Alt+Tab entry.
+    if (!(exStyle & 0x40000)) {
+        ; WS_EX_TOOLWINDOW
+        if (exStyle & 0x80)
+            return false
+        ; GW_OWNER = 4
+        if DllCall("GetWindow", "Ptr", winHwnd, "UInt", 4, "Ptr")
+            return false
+    }
+    if IsWindowCloaked(winHwnd)
+        return false
+    return true
+}
+
+IsWindowCloaked(winHwnd) {
+    ; Cloaked windows include those on other virtual desktops.
+    cloaked := 0
+    hr := DllCall("dwmapi\DwmGetWindowAttribute", "Ptr", winHwnd, "UInt", 14, "UInt*", cloaked, "UInt", 4, "Int")
+    if (ErrorLevel)
+        return false
+    return (hr = 0 && cloaked != 0)
 }
 
 JumpToTop() {

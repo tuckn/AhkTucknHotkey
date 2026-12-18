@@ -639,7 +639,7 @@ TucknTrayHelp:
     SplitPath, A_AhkPath,, ahkDir
     helpPath := ahkDir . "\AutoHotkey.chm"
     if FileExist(helpPath)
-        Run, %helpPath%
+        Run, %helpPath%, %ahkDir%
 return
 
 TucknTrayWindowSpy:
@@ -647,9 +647,9 @@ TucknTrayWindowSpy:
     windowSpyPath := ahkDir . "\WindowSpy.ahk"
     windowSpyExePath := ahkDir . "\WindowSpy.exe"
     if FileExist(windowSpyPath)
-        Run, % """" . A_AhkPath . """ """ . windowSpyPath . """"
+        Run, % """" . A_AhkPath . """ """ . windowSpyPath . """", %ahkDir%
     else if FileExist(windowSpyExePath)
-        Run, %windowSpyExePath%
+        Run, %windowSpyExePath%, %ahkDir%
 return
 
 TucknTrayReload:

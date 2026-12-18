@@ -70,6 +70,8 @@ The tray tooltip shows the filename so that you can identify the running variant
 
 The mouse workflow assumes that your mouse software can assign **F10 / F11 / F12** to buttons:
 F10 for navigation, F11 for gestures, and F12 for editing.
+While holding F10, move the cursor over another window to bring it to the front without clicking.
+While holding F11, move the mouse up and to the left, then release the button to switch to the previously used window.
 The mouse programs also provide base button actions and wheel acceleration.
 They are independent programs; starting a keyboard program does not start a mouse program.
 
@@ -185,7 +187,7 @@ not individual conversion modes such as hiragana or katakana.
 
 ## Update, suspend, or exit
 
-Changes in each version are listed in [CHANGELOG.md](CHANGELOG.md).
+Changes in each version are listed in [CHANGELOG.md](https://github.com/tuckn/AhkTucknHotkey/blob/master/CHANGELOG.md).
 
 Exit the running programs before updating. Extract the new ZIP into a separate
 folder, copy your edited `TucknHotkey.ini` next to the new executables, then restart your chosen programs.
